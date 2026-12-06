@@ -28,7 +28,7 @@ cp .dev.vars.example .dev.vars   # first time only — then EDIT the password
 npm run dev                # http://localhost:5173
 ```
 
-Sign in with the credentials from `.dev.vars` (shipped defaults: `admin` / `notetion-local-dev`).
+Sign in with the credentials you put in `.dev.vars` (there is no default username; `admin`, `root` and similar are refused).
 First successful login creates the sole admin account and seeds the two standard starter notes
 (Traditional Chinese + English). Registration is closed by design.
 
@@ -64,13 +64,20 @@ First successful login creates the sole admin account and seeds the two standard
 `cp .dev.vars.example .dev.vars && npm run types && npm run typecheck`
 (the script runs `src/` first and stops on its first error, so worker/ errors can appear only after src/ is clean).
 
+## Upgrading an existing deployment (no default username)
+
+`ADMIN_USERNAME` no longer defaults to `admin`, and `admin` / `root` style names are refused.
+Before deploying this version, set your own username: `npx wrangler secret put ADMIN_USERNAME`
+(or add it as a Secret in the dashboard). On the next sign-in the existing sole admin account is
+renamed to the new username, so all notes, settings and backups stay with it.
+
 ## Deploy checklist (when ready)
 
 1. `npx wrangler login` (or export `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`)
 2. `npx wrangler d1 create notetion-db` → replace `database_id` in `wrangler.jsonc`
 3. `npx wrangler kv namespace create FILES_KV` → replace `id` in `wrangler.jsonc`
 4. `npx wrangler d1 migrations apply notetion-db --remote`
-5. `npx wrangler secret put ADMIN_PASSWORD` (choose a strong password; `ADMIN_USERNAME` defaults to `admin` via `vars`)
+5. `npx wrangler secret put ADMIN_USERNAME` and `npx wrangler secret put ADMIN_PASSWORD` (there is **no default username**; well-known names such as `admin`, `administrator`, `root`, `user`, `test`, `guest`, `notetion` are refused and sign-in stays disabled until both are set)
 6. `openssl rand -base64 48` → `npx wrangler secret put BACKUP_ENCRYPTION_KEY` (only needed for off-site backups; credentials are stored AES-GCM-encrypted with it. Losing/rotating it makes saved backup configs unreadable — re-create them)
 7. `npm run deploy`
 
@@ -100,11 +107,12 @@ Notetion is a **Worker with static assets** (not a Pages project), so it is depl
   (or change the build command to `npm install --include=dev && npm run build`).
 
 **4. Set secrets** (Worker → Settings → *Variables and Secrets* → type **Secret**, not plain text)
+- `ADMIN_USERNAME` — required, your own username (no default; `admin`, `root` and similar are refused).
 - `ADMIN_PASSWORD` — required.
 - `BACKUP_ENCRYPTION_KEY` — only for off-site backups; generate with `openssl rand -base64 48`, keep a copy
   (losing it makes saved backup configs unreadable).
-- Optional plain variables: `ADMIN_USERNAME` (default `admin`; the `vars` block in `wrangler.jsonc` is re-applied on each
-  deploy, so change it there), `ENABLE_MCP_OAUTH` (`true` to enable MCP/OAuth/API keys).
+- Optional plain variables (the `vars` block in `wrangler.jsonc` is re-applied on each deploy, so change them there):
+  `ENABLE_MCP_OAUTH` (`true` to enable MCP/OAuth/API keys).
   Secrets set in the dashboard survive deploys.
 
 **5. Redeploy and verify**
