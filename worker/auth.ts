@@ -11,6 +11,7 @@ import {
 } from "./session";
 import { newId, now, safeEqualSecret } from "./util";
 import { seedStarterNotes } from "./seed";
+import { configuredAdminUser } from "./admin-user";
 import { clearLoginFailures, loginRetryAfter, recordLoginFailure } from "./ratelimit";
 
 export type AppEnv = {
@@ -38,10 +39,16 @@ export async function loadSettings(db: D1Database, accountId: string): Promise<R
 export const authRoutes = new Hono<AppEnv>();
 
 authRoutes.post("/login", async (c) => {
-  const adminUser = (c.env.ADMIN_USERNAME ?? "admin").trim();
+  const adminUser = configuredAdminUser(c.env);
   const adminPass = c.env.ADMIN_PASSWORD;
-  if (!adminPass) {
-    return c.json({ error: "server_misconfigured", detail: "ADMIN_PASSWORD is not set" }, 500);
+  if (!adminUser || !adminPass) {
+    return c.json(
+      {
+        error: "server_misconfigured",
+        detail: "ADMIN_USERNAME and ADMIN_PASSWORD must both be set; well-known usernames such as admin or root are refused",
+      },
+      500,
+    );
   }
 
   let body: unknown;
@@ -77,6 +84,21 @@ authRoutes.post("/login", async (c) => {
     .bind(adminUser)
     .first<Account>();
   let seeded = false;
+
+  if (!account) {
+    // Username changed (e.g. moving off the old "admin" default): keep the existing data by
+    // renaming the sole admin account instead of creating a second, empty one.
+    const existing = await db
+      .prepare(`SELECT id, username, role FROM accounts WHERE role = 'admin' ORDER BY created_at LIMIT 2`)
+      .all<Account>();
+    if (existing.results?.length === 1) {
+      account = { ...existing.results[0], username: adminUser };
+      await db
+        .prepare(`UPDATE accounts SET username = ?2, last_login_at = ?3 WHERE id = ?1`)
+        .bind(account.id, adminUser, ts)
+        .run();
+    }
+  }
 
   if (!account) {
     // First successful login creates the sole admin account and seeds the two
